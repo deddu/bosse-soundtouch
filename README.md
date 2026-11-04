@@ -68,12 +68,42 @@ walking over to pull the plug:
 printf 'sys reboot\r\n' | nc 192.168.66.146 17000     # -> "Rebooting system"
 ```
 
-It returns in ~3–4 minutes (port 80 first, then the `:8090` API). This is the fix for
-"the app can't find my speaker": it restarts the mDNS responder so `_soundtouch._tcp`
-gets advertised again.
+It returns in ~3–4 minutes (port 80 first, then the `:8090` API; sometimes under a
+minute). This is the fix for two different symptoms:
+
+- **"The app can't find my speaker"** — it restarts the mDNS responder so
+  `_soundtouch._tcp` gets advertised again.
+- **"Spotify Connect connects but no sound"** — see
+  [below](#spotify-connect-connects-but-no-sound).
 
 > **Do not** send `sys reset` — that's a factory wipe (unregisters the speaker, clears
 > config). `sys reboot` is safe and preserves everything.
+
+## Spotify Connect connects but no sound
+
+Symptom: the speaker shows up in the Spotify app's Connect picker, the app says it's
+playing on it, but the speaker stays silent (and stays in `STANDBY`). Radio/AirPlay
+still work. Seen Nov 2026, well after the Bose cloud shutdown.
+
+Cause: the on-device Spotify eSDK (the Connect receiver, port `8200`) got stuck holding
+a session that no longer exists. You can see it without touching the phone:
+
+```sh
+curl -s http://192.168.66.146:8200/zc?action=getInfo
+```
+
+Healthy idle looks like `"activeUser":""`. The wedged state shows a user name in
+`activeUser` while `:8090/now_playing` reports `source="STANDBY"` — the receiver
+thinks someone is already connected, so the real session never starts audio.
+
+Fix: `sys reboot` on port `17000` (see [Rebooting the speaker](#rebooting-the-speaker)).
+After the reboot `activeUser` is empty again and `_spotify-connect._tcp` is
+re-advertised; pick the speaker in the Spotify app and it plays. No re-linking,
+factory reset or Bose app involved — none of that is needed (or possible) anymore.
+
+> The `SPOTIFY` source with your Bose-linked account that still shows `READY` in
+> `:8090/sources` is the old cloud path and is dead. Only use the Connect picker inside
+> the Spotify app.
 
 ## How it works
 
@@ -100,8 +130,9 @@ Common keys: `PLAY`, `PAUSE`, `PLAY_PAUSE`, `STOP`, `PREV_TRACK`, `NEXT_TRACK`,
 
 ### Other open ports
 
-`80` web setup · `8090` WebAPI · `8080`/`8091` internal · `17000` diagnostic console ·
-`17008` offline firmware upload (`/update.html`).
+`80` web setup · `8090` WebAPI · `8200` Spotify Connect ZeroConf (`/zc?action=getInfo`) ·
+`8080`/`8091` internal · `17000` diagnostic console · `17008` offline firmware upload
+(`/update.html`).
 
 ## Notes / caveats
 
